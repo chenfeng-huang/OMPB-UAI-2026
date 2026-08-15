@@ -181,11 +181,16 @@ outputs/
 ## Citation
 
 ```bibtex
-@article{PBML-LTI,
-  title={{PAC}-Bayesian Meta-Learning for Few-Shot Identification of Linear Dynamical Systems},
-  author={Chenfeng Huang and George Michailidis},
-  journal={Transactions on Machine Learning Research},
-  issn={2835-8856},
-  year={2026}
+@inproceedings{OMPB,
+  title={Model-Agnostic Online Certificate-Driven Calibration for Time Series Forecasting Under Distribution Shift},
+  author={Huang, Chenfeng and Ma, Zixuan and Michailidis, George},
+  booktitle={Proceedings of the 42nd Conference on Uncertainty in Artificial Intelligence},
+  pages={2244--2273},
+  year={2026},
+  editor={Perković, Emilija and Malinsky, Daniel},
+  volume={337},
+  series={Proceedings of Machine Learning Research},
+  month={17--21 Aug},
+  publisher={PMLR}
 }
 ```
