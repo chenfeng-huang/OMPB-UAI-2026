@@ -177,3 +177,15 @@ outputs/
     ├── backbone_autoformer.pt
     └── backbone_gpt4ts.pt
 ```
+
+## Citation
+
+```bibtex
+@article{PBML-LTI,
+  title={{PAC}-Bayesian Meta-Learning for Few-Shot Identification of Linear Dynamical Systems},
+  author={Chenfeng Huang and George Michailidis},
+  journal={Transactions on Machine Learning Research},
+  issn={2835-8856},
+  year={2026}
+}
+```
