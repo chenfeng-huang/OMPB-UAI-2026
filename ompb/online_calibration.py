@@ -6,7 +6,7 @@ import numpy as np
 import torch
 
 from .bound import gamma_bound
-from .disagreement import mean_pairwise_disagreement
+from .disagreement import estimate_tau_from_samples, mean_pairwise_disagreement
 
 try:
     from tqdm.auto import tqdm
@@ -31,9 +31,10 @@ def _compute_disagreement(
     base: torch.Tensor,
     k: int,
     tau: float,
+    normalize: bool,
 ) -> torch.Tensor:
     preds = head.forward_samples(base, k)
-    return mean_pairwise_disagreement(preds, tau)
+    return mean_pairwise_disagreement(preds, tau, normalize=normalize)
 
 
 def _consistency_loss(head, backbone, w_prev: torch.Tensor, w_curr: torch.Tensor, device: str) -> torch.Tensor:
@@ -88,6 +89,17 @@ def run_online_calibration(
     cal_steps = int(config["cal_steps_J"])
     cal_lr = float(config["cal_lr"])
     tau = float(config["tau"])
+    # Disagreement scale (see "Disagreement scale" in the README):
+    #   fixed             : `tau` on the raw-norm scale. Default.
+    #   auto              : per-element normalization, with tau selected from the source replay buffer.
+    #   auto_if_saturated : per-element normalization; `tau` is raised to the source-calibrated value only when
+    #                       the initial source disagreement is already saturated.
+    tau_mode = str(config.get("tau_mode", "fixed")).strip().lower()
+    if tau_mode not in ("fixed", "auto", "auto_if_saturated"):
+        raise ValueError(f"Unknown tau_mode: {tau_mode}. Use 'fixed', 'auto' or 'auto_if_saturated'.")
+    tau_quantile = float(config.get("tau_quantile", 0.5))
+    tau_saturation_threshold = float(config.get("tau_saturation_threshold", 0.95))
+    disagreement_normalize = tau_mode != "fixed"
     lambda_tr = float(config["lambda_tr"])
     lambda_cons = float(config["lambda_cons"])
     update_rate = float(config.get("update_rate", 1.0))
@@ -103,6 +115,39 @@ def run_online_calibration(
     buffer_device = device if torch_backbone else "cpu"
     source_buffer = source_buffer.to(buffer_device)
     source_labels = source_labels.to(buffer_device)
+
+    # Auto-adjust tau from source disagreement scale when fixed tau is saturated.
+    if tau_mode in ("auto", "auto_if_saturated"):
+        m_probe = int(len(source_buffer))
+        if m_probe > 0:
+            probe_bs = min(max(8, int(src_batch_size)), m_probe)
+            if buffer_device != "cpu":
+                probe_idx = torch.randperm(m_probe, device=source_buffer.device)[:probe_bs]
+                probe_x = source_buffer.index_select(0, probe_idx)
+            else:
+                probe_idx = np.random.choice(m_probe, size=probe_bs, replace=False)
+                probe_x = source_buffer[probe_idx]
+            with torch.no_grad():
+                probe_base = backbone.predict_batch(probe_x).to(device)
+                probe_preds = head.forward_samples(probe_base, k)
+                probe_dis = mean_pairwise_disagreement(
+                    probe_preds,
+                    tau,
+                    normalize=disagreement_normalize,
+                )
+                tau_auto = estimate_tau_from_samples(probe_preds, quantile=tau_quantile)
+            probe_dis_val = float(probe_dis.detach().cpu().item())
+            tau_old = float(tau)
+            if tau_mode == "auto":
+                tau = max(float(tau_auto), 1e-6)
+            elif probe_dis_val >= tau_saturation_threshold:
+                # For auto_if_saturated, only increase tau to desaturate.
+                tau = max(float(tau), float(tau_auto), 1e-6)
+            if abs(tau - tau_old) > 1e-12:
+                print(
+                    f"[OMPB] tau auto-adjusted: {tau_old:.4g} -> {tau:.4g} "
+                    f"(probe_dis={probe_dis_val:.4f}, mode={tau_mode})"
+                )
 
     prefetch = config.get("prefetch_target", 1)
     x_all = None
@@ -200,8 +245,8 @@ def run_online_calibration(
                 # If buffer_device is CUDA, this stack stays on GPU (no per-step CPU->GPU copies).
                 tgt_x = torch.stack(target_buffer, dim=0).to(device)
             base_tgt = backbone.predict_batch(tgt_x).to(device)
-            dis_src = _compute_disagreement(head, base_src, k, tau)
-            dis_tgt = _compute_disagreement(head, base_tgt, k, tau)
+            dis_src = _compute_disagreement(head, base_src, k, tau, disagreement_normalize)
+            dis_tgt = _compute_disagreement(head, base_tgt, k, tau, disagreement_normalize)
             dis_hat = torch.abs(dis_src - dis_tgt)
 
 
@@ -246,6 +291,7 @@ def run_online_calibration(
                 "cert_pb": cert_val,
                 "kl_prior": kl_prior_val,
                 "kl_prev": kl_prev_val,
+                "tau": tau,
         }
         if config.get("store_preds", False):
             entry["y_pred"] = y_pred  # numpy [pred_len, F]

@@ -150,6 +150,7 @@ All variables can be overridden at launch time (e.g., `BACKBONE_BS=128 bash pipe
 | `SRC_BS` | `256` (`32` for ILI) | OMPB online source minibatch size |
 | `RETRAIN` | `0` | `0` reuses saved checkpoints, `1` retrains from scratch |
 | `PROGRESS` | `1` | `1` shows tqdm progress bars, `0` disables |
+| `TAU_MODE` | unset (uses `configs/ompb.yaml`: `fixed`) | Disagreement scale: `fixed`, `auto`, or `auto_if_saturated` |
 
 ### Run individual scripts
 
@@ -163,6 +164,18 @@ python scripts/eval_degradation.py dataset=ett model=all models=gpt4ts pred_len=
 # Evaluate OMPB end-to-end
 python scripts/eval_degradation_ompb.py dataset=ett model=all models=tcn,autoformer,gpt4ts pred_len=96
 ```
+
+### Disagreement scale
+
+The scale of the bounded disagreement score is controlled by `tau_mode` in `configs/ompb.yaml`. It can also be set with `TAU_MODE=auto bash pipeline.sh` or with `tau_mode=auto` on the command line of `scripts/eval_degradation_ompb.py`.
+
+| `tau_mode` | Score | Scale |
+|------------|-------|-------|
+| `fixed` (default) | `min(1, ‖h(w) − h′(w)‖² / tau²)` | `tau` from the config (`5.0`). |
+| `auto` | `min(1, ‖h(w) − h′(w)‖² / (H·C·tau²))` | Selected once from the source replay buffer before online calibration, as the `tau_quantile` (default `0.5`) RMS posterior disagreement. |
+| `auto_if_saturated` | Same as `auto` | Starts from `tau` and is raised to the source-calibrated value only when the initial source disagreement is at least `tau_saturation_threshold` (default `0.95`). |
+
+The two forms coincide when the `fixed` scale equals `sqrt(H·C)` times the `auto` scale. The scale used on each stream is written to the `*_tau` columns of `degradation_ompb.csv`, and automatic adjustments are printed.
 
 ## Results
 

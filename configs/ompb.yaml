@@ -15,6 +15,12 @@ alpha: 0.1
 beta: 0.99
 beta_c: 1.0
 tau: 5.0
+# Disagreement scale (see README): "fixed" uses `tau` above on the raw-norm scale (default);
+# "auto" normalizes by H*C and selects tau from the source replay buffer;
+# "auto_if_saturated" does so only when the initial source disagreement is saturated.
+tau_mode: "fixed"
+tau_quantile: 0.5
+tau_saturation_threshold: 0.95
 lambda_pb: 1.0
 lambda_tr: 0.0
 lambda_cons: 0.0

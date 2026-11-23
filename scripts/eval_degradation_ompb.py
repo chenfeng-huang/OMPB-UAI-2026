@@ -111,6 +111,9 @@ def main() -> None:
     alpha_init = args.get("alpha_init")
     alpha_prior = args.get("alpha_prior")
     lambda_sup = args.get("lambda_sup")
+    tau_mode = args.get("tau_mode")
+    tau_quantile = args.get("tau_quantile")
+    tau_saturation_threshold = args.get("tau_saturation_threshold")
 
     default_models = ["tcn", "autoformer", "gpt4ts"]
     if model_name != "all":
@@ -173,6 +176,12 @@ def main() -> None:
             ompb_cfg["alpha_prior"] = float(alpha_prior)
         if lambda_sup is not None:
             ompb_cfg["lambda_sup"] = float(lambda_sup)
+        if tau_mode is not None:
+            ompb_cfg["tau_mode"] = str(tau_mode)
+        if tau_quantile is not None:
+            ompb_cfg["tau_quantile"] = float(tau_quantile)
+        if tau_saturation_threshold is not None:
+            ompb_cfg["tau_saturation_threshold"] = float(tau_saturation_threshold)
         if src_batch_size is not None:
             ompb_cfg["src_batch_size"] = int(src_batch_size)
         if prefetch_target is not None:
@@ -444,11 +453,13 @@ def main() -> None:
                 )
                 mae = float(np.mean([r["mae"] for r in logs])) if logs else 0.0
                 mse = float(np.mean([r["mse"] for r in logs])) if logs else 0.0
-                return mae, mse
+                # Disagreement scale actually used on this stream (config value, or the auto-selected one).
+                tau_used = float(logs[0]["tau"]) if logs else float("nan")
+                return mae, mse, tau_used
 
-            mae_src, mse_src = _run(ds_test, max_t=int(n_eval))
+            mae_src, mse_src, tau_src = _run(ds_test, max_t=int(n_eval))
             n_tgt = min(n_eval, len(ds_target))
-            mae_tgt, mse_tgt = _run(ds_target, max_t=int(n_tgt))
+            mae_tgt, mse_tgt, tau_tgt = _run(ds_target, max_t=int(n_tgt))
 
             row = {
                 "model": name,
@@ -465,13 +476,17 @@ def main() -> None:
                 f"{metric_tgt_prefix}_mse": mse_tgt,
                 "delta_mae": float(mae_tgt - mae_src),
                 "delta_mse": float(mse_tgt - mse_src),
+                "tau_mode": str(ompb_cfg.get("tau_mode", "fixed")),
+                f"{metric_src_prefix}_tau": tau_src,
+                f"{metric_tgt_prefix}_tau": tau_tgt,
                 "out_dir": out_dir,
             }
 
             # Weather has a second (far) target.
             if ds_target_far is not None:
                 n_far = min(n_eval, len(ds_target_far))
-                mae_far, mse_far = _run(ds_target_far, max_t=int(n_far))
+                mae_far, mse_far, tau_far = _run(ds_target_far, max_t=int(n_far))
+                row["weather_far_tau"] = tau_far
                 row["n_tgt_windows"] = int(n_tgt)
                 row["n_far_windows"] = int(n_far)
                 row["weather_far_mae"] = mae_far
